@@ -21,11 +21,12 @@ A comprehensive simulation of CubeSat attitude control using a pyramid configura
 ```bash
 numpy
 matplotlib
+control
 ```
 
 Install dependencies:
 ```bash
-pip install numpy matplotlib
+pip install numpy matplotlib control
 ```
 
 ## 🏗️ Project Structure

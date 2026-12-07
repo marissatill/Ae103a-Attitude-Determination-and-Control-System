@@ -8,23 +8,27 @@ import config as cfg
 import matplotlib.pyplot as plt
 
 from dynamics import rk4
+from lqr_controller import lqr_gains, LQRController
 from controller import cascaded_attitude_controller
+from metrics import compute_metrics, error_angle_deg
 from reaction_wheels import addAlignmentErrors, update_reaction_wheels
-from metrics import compute_metrics, print_metrics_table, error_angle_deg
 from math_functions import euler_to_quat, quat_mult, quat_conj, quat_norm
 
 
 SHOW_PLOTS = False
-RESULTS_DIR = "results"
 OMEGA_MAX = 2.0  # body rate command limit [rad/s] (same value main.py)
 RUNS = 150  # number of different cases to test
 SEED = 42
 
-# Controller wrapper
+# Controller wrappers
 def baseline_controller(q_err_vec, omega, I_ctrl):
     return cascaded_attitude_controller(q_err_vec, omega, I_ctrl,
                                         Ts=cfg.T_SETTLE, zeta=cfg.ZETA,
                                         omega_max=OMEGA_MAX, torque_max=None)
+
+def lqr_controller(Q, R, int_limit):
+    A, B, K, S, E = lqr_gains(Q, R)
+    return LQRController(K, int_limit)
 
 # Default scenario
 DEFAULTS = dict(
@@ -73,6 +77,10 @@ def simulate(params):  # Params are all parameters in the augmented default test
     RW_axis_with_err = addAlignmentErrors(cfg.RW_AXES).T if params["misalign"] else RW_axis
     I_true = params["I_true"]
     I_true_inv = np.linalg.inv(I_true)
+
+    # Clear controller memory
+    if hasattr(params["controller"], "reset"):
+        params["controller"].reset()
 
     # Simulation parameters
     N = int(params["T_total"] / cfg.DT)
@@ -155,6 +163,7 @@ def simulate(params):  # Params are all parameters in the augmented default test
                 q_err=q_err_hist, w=state_hist[:, 4:], w_cmd=wd_hist,
                 tau_rw=tau_rw_hist, w_rw=w_rw_hist)
 
+# Wrapper
 def run_test(test):
     params = {**DEFAULTS, **test}  # Merge a test's params into DEFAULTS
     hist = simulate(params)
@@ -164,10 +173,10 @@ def run_test(test):
     return hist, m, params
 
 # Plotting
-def plot_results(all_runs):
+def plot_results(all_runs, plot_dir="results"):
     # Same 4 telemetry plots as main.py (no 3D CubeSat), all tests overlaid
     # Color = test case, line style = axis / wheel number
-    os.makedirs(RESULTS_DIR, exist_ok=True)
+    os.makedirs(plot_dir, exist_ok=True)
     fig, ((ax_err, ax_w), (ax_rw, ax_tau)) = plt.subplots(2, 2, figsize=(14, 9), sharex=True)
     styles = ['-', '--', ':', '-.']
 
@@ -216,13 +225,32 @@ def plot_results(all_runs):
     ax_tau.set_xlabel("time [s]")
 
     fig.tight_layout()
-    fig.savefig(os.path.join(RESULTS_DIR, "baseline_telemetry.png"), dpi=200)
+    fig.savefig(os.path.join(plot_dir, "baseline_telemetry"), dpi=200)
+
+# Per-axis pointing error
+def plot_per_axis(all_runs, plot_dir="results"):
+    os.makedirs(plot_dir, exist_ok=True)
+    fig, axes = plt.subplots(3, 1, figsize=(10, 9), sharex=True)
+    for i, (name, hist, params) in enumerate(all_runs):
+        theta_deg = np.rad2deg(2 * hist["q_err"][:, 1:])   # small-angle error per axis [deg]
+        for j in range(3):
+            axes[j].plot(hist["t"], theta_deg[:, j], color=f"C{i}", label=name)
+    for j, axis_name in enumerate(["x (roll)", "y (pitch)", "z (yaw)"]):
+        axes[j].axhline(0, color='k', lw=0.8)
+        axes[j].set_ylim([-10, 10])
+        axes[j].set_ylabel(f"{axis_name} error [deg]")
+        axes[j].grid(alpha=0.3)
+    axes[0].set_title("Pointing Error per Axis")
+    axes[0].legend(loc='upper right')
+    axes[-1].set_xlabel("time [s]")
+    fig.tight_layout()
+    fig.savefig(os.path.join(plot_dir, "baseline_axis_error"), dpi=200)
 
     if SHOW_PLOTS:
         plt.show()
 
 # Test multiple random runs with all different random parameters
-def many_runs(n_runs=RUNS, seed=SEED):
+def many_runs(n_runs=RUNS, seed=SEED, controller=None):
     rng = np.random.default_rng(seed)
     metrics, hists = [], []
     for k in range(n_runs):
@@ -235,12 +263,16 @@ def many_runs(n_runs=RUNS, seed=SEED):
         ])
         disturbance = rng.uniform(-1e-4, 1e-4, size=3)  # kept inside the settling range
         I_true = cfg.I @ np.diag(rng.uniform(0.75, 1.25, size=3))
-        hist, m, params = run_test(dict(name=f"Run {k}", q0=q0, w0=w0, euler_desired_deg=euler_desired_deg, disturbance=disturbance, I_true=I_true))
+        test = dict(name=f"Run {k}", q0=q0, w0=w0, euler_desired_deg=euler_desired_deg, disturbance=disturbance, I_true=I_true)
+        if controller is not None:
+            test["controller"] = controller
+        hist, m, params = run_test(test)
         metrics.append(m)
         hists.append(hist)
     return metrics, hists
 
-def print_runs_summary(metrics):
+# Metrics table for multiple runs
+def print_mutiple_runs_summary(metrics):
     settle = [m["settle_time_s"] for m in metrics if m["settle_time_s"] is not None]
     n_never = len(metrics) - len(settle)
     rows = [("settle[s]", settle),
@@ -256,16 +288,3 @@ def print_runs_summary(metrics):
     for label, vals in rows:
         vals = np.array(vals)
         print(f"{label:<14}{vals.mean():>10.3g}{vals.std():>10.3g}{vals.max():>10.3g}")
-
-if __name__ == "__main__":
-    table, all_runs = [], []
-    for test in TESTS:
-        hist, m, p = run_test(test)
-        table.append((test["name"], m))
-        all_runs.append((test["name"], hist, p))
-
-    print_metrics_table(table)
-    plot_results(all_runs)
-
-    metrics_states, _ = many_runs()
-    print_runs_summary(metrics_states)

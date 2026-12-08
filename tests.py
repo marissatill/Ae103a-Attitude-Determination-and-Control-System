@@ -1,10 +1,11 @@
 import numpy as np
 import config as cfg
 
-from lqr_controller import lqr_gains
 from math_functions import quat_norm
-from metrics import print_metrics_table
-from baseline_tests import TESTS, run_test, plot_results, plot_per_axis, many_runs, print_mutiple_runs_summary, baseline_controller, lqr_controller
+from lqr_controller import lqr_gains, LQRController
+from kalman_filter import KalmanLQRController, SIGMA_THETA, SIGMA_OMEGA
+from baseline_tests import TESTS, run_test, many_runs, baseline_controller, lqr_controller
+from metrics import print_metrics_table, plot_results, plot_per_axis, print_mutiple_runs_summary, plot_estimate
 
 
 # Baseline controller tests
@@ -26,12 +27,12 @@ def baseline_testing():
 # Test best lqr inner loop value
 def inner_loop_test(Q, R, angles_deg=[5, 10, 15, 20, 25, 30, 35, 40, 45, 50]):
     scenario = dict(disturbance=np.array([1e-3, 0, 0]), I_true=cfg.I @ np.diag([1.25, 0.75, 1.0]))  # same for every run
-    TESTS = [dict(name="Baseline", **scenario)]
+    tests = [dict(name="Baseline", **scenario)]
     for angle in angles_deg:
-        TESTS.append(dict(name=f"LQR_{angle}", controller=lqr_controller(Q, R, angle), **scenario))
+        tests.append(dict(name=f"LQR_{angle}", controller=lqr_controller(Q, R, angle), **scenario))
 
     table, all_runs = [], []
-    for test in TESTS:
+    for test in tests:
         hist, m, p = run_test(test)
         table.append((test["name"], m))
         all_runs.append((test["name"], hist, p))
@@ -128,8 +129,43 @@ def compare_controllers(Q = np.diag([200, 350, 30]), R=np.array([[1e5]]), int_li
     print_mutiple_runs_summary(metrics_states)
 
 
+# Sensor noise + Kalman filter test
+def kalman_test(Q=np.diag([200, 350, 30]), R=np.array([[1e5]]), int_limit=15):
+    A, B, K, S, E = lqr_gains(Q, R)
+
+    # Noise covariances
+    Rn = np.array([[SIGMA_THETA**2 * cfg.DT]])
+    Qn = np.array([[100 * SIGMA_OMEGA**2 * cfg.DT]])
+    kf = KalmanLQRController(K, int_limit, Qn, Rn)
+    print("Kalman gain L =", kf.L_k)
+    print("Estimator pole =", kf.E)
+
+    controllers = {"Perfect state": LQRController(K, int_limit),
+                   "Noisy, no filter": KalmanLQRController(K, int_limit, Qn, Rn, use_filter=False),
+                   "Kalman filter": kf}
+
+    # Individual tests
+    table = []
+    for name, ctrl in controllers.items():
+        for test in TESTS:
+            hist, m, p = run_test({**test, "controller": ctrl})
+            table.append((f"{test['name']} | {name}", m))
+    print_metrics_table(table)
+
+    # Many runs
+    for name, ctrl in controllers.items():
+        print("\n" + name)
+        metrics, _ = many_runs(controller=ctrl)
+        print_mutiple_runs_summary(metrics)
+
+    # Actual vs estimate plot for the default case
+    hist, m, p = run_test(dict(controller=kf))
+    plot_estimate(kf, hist["t"])
+
+
 if __name__ == "__main__":
     # baseline_testing()
     # lqr_q_r_test()
     # inner_loop_test(np.diag([200, 350, 30]), np.array([[1e5]]))
-    compare_controllers()
+    # compare_controllers()
+    kalman_test()

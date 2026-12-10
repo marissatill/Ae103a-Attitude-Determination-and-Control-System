@@ -135,10 +135,10 @@ def kalman_test(Q=np.diag([200, 350, 30]), R=np.array([[1e5]]), int_limit=15):
 
     # Noise covariances
     Rn = np.array([[SIGMA_THETA**2 * cfg.DT]])
-    Qn = np.array([[100 * SIGMA_OMEGA**2 * cfg.DT]])
+    Qn = np.array([[SIGMA_OMEGA**2 * cfg.DT]])
     kf = KalmanLQRController(K, int_limit, Qn, Rn)
-    print("Kalman gain L =", kf.L_k)
-    print("Estimator pole =", kf.E)
+    # print("Kalman gain L =", kf.L_k)
+    # print("Estimator pole =", kf.E)
 
     controllers = {"Perfect state": LQRController(K, int_limit),
                    "Noisy, no filter": KalmanLQRController(K, int_limit, Qn, Rn, use_filter=False),

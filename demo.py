@@ -19,11 +19,11 @@ from plot_functions import setup_figure, create_animation_update_function
 # Final design
 Q = np.diag([200, 350, 30])
 R = np.array([[1e5]])
-INT_LIMIT = 15  # inner stage angle [deg]
+INT_LIMIT = 15  # inner stage value
 
 A, B, K, S, E = lqr_gains(Q, R)
 Rn = np.array([[SIGMA_THETA**2 * cfg.DT]])
-Qn = np.array([[100 * SIGMA_OMEGA**2 * cfg.DT]])
+Qn = np.array([[SIGMA_OMEGA**2 * cfg.DT]])
 
 controllers = {"Baseline": baseline_controller,
                "LQR": LQRController(K, INT_LIMIT),
@@ -48,7 +48,7 @@ hist, m, p = run_test(dict(controller=controllers["LQR + Kalman"]))
 trace_err_hist = 4 * hist["q_err"][:, 0]**2 - 1
 
 fig, ax_anim, ax_trace, ax_w, ax_rw, ax_tau = setup_figure()
-fig.set_size_inches(16, 9)   # config.FIGURE_SIZE (100x100 in) is too large for a video file
+fig.set_size_inches(16, 9)
 update_func = create_animation_update_function(
     hist["t"], hist["state"], hist["qd"], hist["failure"], hist["w_rw"], hist["tau_rw"],
     trace_err_hist, hist["w_cmd"], cfg.SIDE, cfg.RW_AXES, cfg.RW_OFFSET, cfg.W_RW_MAX, cfg.TAU_MAX

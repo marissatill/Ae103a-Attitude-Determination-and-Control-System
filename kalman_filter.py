@@ -6,7 +6,7 @@ from lqr_controller import LQRController
 
 # Sensor noise
 SIGMA_THETA = np.deg2rad(0.5)  # attitude from sun sensor + magnetometer [rad]
-SIGMA_OMEGA = np.deg2rad(0.05)   # gyro (IMU) rotation rate [rad/s]
+SIGMA_OMEGA = np.deg2rad(0.5)  # gyro (IMU) rotation rate [rad/s]
 
 def kalman_gains(Qn, Rn):
     A = np.array([[0]])  # θ does not change on its own
@@ -41,7 +41,7 @@ class KalmanLQRController:
         if not self.use_filter:
             theta_used = theta_meas
         else:
-            # Kalman filter: θ̂' = A θ̂ + B ω_gyro + L (θ_meas - C θ̂)
+            # Kalman filter: θ̂' = A θ̂ + B ω_meas + L (θ_meas - C θ̂)
             # use equation rather than augmented matrices to output theta directly for LQR controller
             theta_hat_dot = (self.A[0, 0] * self.theta_hat + self.B[0, 0] * omega_meas
                  + self.L_k[0, 0] * (theta_meas - self.C[0, 0] * self.theta_hat))

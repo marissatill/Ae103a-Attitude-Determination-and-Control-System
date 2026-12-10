@@ -1,5 +1,8 @@
 # Spacecraft Attitude Control with Reaction Wheels
 
+
+## This repo has been updated with an lqr and kalman filter with added noise. Simulate the final results by running `demo.py`. The rest of this README is not updated except for the `Requirements` section.
+
 A comprehensive simulation of CubeSat attitude control using a pyramid configuration of reaction wheels. This project demonstrates cascaded attitude control, reaction wheel saturation handling, and fault tolerance.
 
 ![Description of image](media/simulation_image.png) 

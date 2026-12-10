@@ -79,7 +79,7 @@ def cascaded_lqr_controller(
     omega,
     integral,
     K,
-    omega_max=1.2,
+    omega_max=1,
     int_limit=np.deg2rad(20)
 ):
     """
@@ -96,10 +96,6 @@ def cascaded_lqr_controller(
     theta = 2.0 * q_err_vec
 
     # OUTER LOOP
-    # add integral to running total, only wihtin (arbitary) 20º of the target
-    if np.linalg.norm(theta) < int_limit:
-        integral += theta * cfg.DT
-
     omega_cmd = -(Kp / Kd) * theta
 
     # Rate saturation
@@ -108,6 +104,10 @@ def cascaded_lqr_controller(
         omega_cmd = omega_cmd / norm * omega_max
 
     # INNER LOOP
+    # add integral to running total, only wihtin int_limit of the target (determined by testing)
+    if np.linalg.norm(theta) < int_limit:
+        integral += theta * cfg.DT
+
     tau = -Kd * (omega - omega_cmd) - Ki * integral
 
     return tau, omega_cmd, integral
